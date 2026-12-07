@@ -1,0 +1,41 @@
+:root{
+  --sumi:#0c0607; --lacquer:#1a0c0e; --blood:#8e0b16; --crimson:#c4121f;
+  --washi:#eee3d1; --ash:#9b8f86;
+  --font:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho",serif;
+}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:radial-gradient(ellipse at 50% 0%,#2a0b0f,var(--sumi) 70%);color:var(--washi);font-family:var(--font);font-size:18px;display:grid;place-items:center}
+#app{width:min(960px,100%);padding:16px}
+.screen{display:none;flex-direction:column;align-items:center;gap:28px;text-align:center;position:relative}
+.screen.active{display:flex}
+
+.sun{position:absolute;top:-30px;width:300px;height:300px;border-radius:50%;
+  background:radial-gradient(circle,var(--crimson) 0 58%,var(--blood) 72%,transparent 73%);opacity:.85;z-index:0}
+h1{position:relative;z-index:1;display:flex;flex-direction:column;gap:6px;padding:60px 0 40px}
+.kanji-title{font-size:clamp(4rem,16vw,8rem);font-weight:800;line-height:1;color:var(--washi);text-shadow:4px 4px 0 var(--sumi),0 0 30px var(--blood)}
+h1 small{font-size:1.2rem;font-weight:500;letter-spacing:.5em;color:var(--washi)}
+h2{font-size:2rem;font-weight:800;border-bottom:3px solid var(--crimson);padding-bottom:6px}
+
+.btn{font:inherit;font-weight:800;position:relative;z-index:1;color:var(--washi);background:var(--crimson);
+  border:2px solid var(--washi);padding:12px 34px;cursor:pointer;letter-spacing:.08em;box-shadow:5px 5px 0 var(--blood)}
+.btn:hover{background:#dc1727}
+.btn:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--blood)}
+.btn.ghost{background:transparent;border:0;box-shadow:none;color:var(--ash);text-decoration:underline}
+.btn:focus-visible,.card:focus-visible{outline:3px solid var(--washi);outline-offset:3px}
+
+.class-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:22px;width:100%}
+.card{position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;min-height:460px;
+  background:linear-gradient(to top,rgba(12,6,7,.96) 0,rgba(12,6,7,.7) 42%,rgba(12,6,7,0) 75%),var(--bg) center top/cover,var(--lacquer);
+  border:2px solid var(--accent);border-left-width:10px;padding:20px 20px 20px 24px;text-align:left;cursor:pointer;color:inherit;font:inherit}
+.card:hover{box-shadow:0 0 0 2px var(--accent),0 0 28px -4px var(--accent)}
+.card .kanji{position:absolute;right:12px;top:6px;font-size:5rem;font-weight:800;color:var(--accent);opacity:.8;line-height:1;text-shadow:2px 2px 0 var(--sumi)}
+.card h3{font-size:1.7rem;font-weight:800}
+.card p{color:var(--ash);margin:8px 0 14px;position:relative}
+.stat{display:grid;grid-template-columns:90px 1fr;align-items:center;gap:8px;margin:6px 0;position:relative}
+.bar{height:8px;background:#000;transform:skewX(-20deg)}
+.bar i{display:block;height:100%;background:var(--accent)}
+
+#game{width:100%;height:auto;background:#000;border:2px solid var(--blood)}
+.hint{color:var(--ash);font-size:.9rem}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
