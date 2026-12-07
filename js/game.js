@@ -8,11 +8,12 @@ export function createGame(canvas, cls, config, sprite) {
   const s = cls.stats;
   const GRAVITY = 1600, JUMP = 560;
   const ATK_TIME = Math.min(0.5, 1 / s.attackSpeed);
+  const TURN_TIME = 0.25;
   const keys = new Set();
   let player, enemies, blood, popups, spawnT, kills, raf = 0, last = 0;
 
   function reset() {
-    player = { x: W / 2, y: H * 0.7, z: 0, vz: 0, hp: s.hp, cd: 0, swing: 0, face: 1, inv: 0, t: 0, atk: 0, moving: false, dying: 0 };
+    player = { x: W / 2, y: H * 0.7, z: 0, vz: 0, hp: s.hp, cd: 0, swing: 0, face: 1, turn: 0, inv: 0, t: 0, atk: 0, moving: false, dying: 0 };
     enemies = []; blood = []; popups = []; spawnT = 1; kills = 0;
   }
 
@@ -62,7 +63,13 @@ export function createGame(canvas, cls, config, sprite) {
       const len = Math.hypot(dx, dy);
       player.x += dx / len * s.speed * dt;
       player.y += dy / len * s.speed * dt * 0.6;
-      if (dx) player.face = dx;
+      if (dx) {
+        const nextFace = Math.sign(dx);
+        if (nextFace !== player.face) {
+          player.face = nextFace;
+          player.turn = TURN_TIME;
+        }
+      }
     }
     player.x = Math.max(20, Math.min(W - 20, player.x));
     player.y = Math.max(horizon + 40, Math.min(H - 20, player.y));
@@ -73,7 +80,7 @@ export function createGame(canvas, cls, config, sprite) {
       player.z += player.vz * dt;
       if (player.z <= 0) { player.z = 0; player.vz = 0; }
     }
-    player.cd -= dt; player.swing -= dt; player.inv -= dt; player.atk -= dt; player.t += dt;
+    player.cd -= dt; player.swing -= dt; player.inv -= dt; player.atk -= dt; player.turn = Math.max(0, player.turn - dt); player.t += dt;
 
     // enemies
     spawnT -= dt;
@@ -115,14 +122,32 @@ export function createGame(canvas, cls, config, sprite) {
 
   function drawSprite(flash) {
     const A = sprite.data.anims;
-    const name = player.dying ? "death" : player.atk > 0 ? "attack" : player.z > 0 ? "crouch" : player.moving ? "run" : "turn";
-    const L = A[name];
+    const turning = player.turn > 0 && A.turn?.length;
+    const name = player.dying ? "death"
+      : player.atk > 0 ? "attack"
+      : turning ? "turn"
+      : player.z > 0 ? "crouch"
+      : player.moving ? "run"
+      : "turn";
+    const L = A[name] || A.turn;
+    if (!L?.length) return;
+
     let i = 0;
-    if (name === "attack") i = Math.floor((1 - player.atk / ATK_TIME) * L.length);
+    if (name === "turn" && turning) {
+      // Play the same turn in reverse when facing left, so both directions
+      // animate through the character's rotation instead of snapping.
+      const progress = 1 - player.turn / TURN_TIME;
+      i = Math.min(L.length - 1, Math.floor(progress * L.length));
+      if (player.face < 0) i = L.length - 1 - i;
+    } else if (name === "attack") i = Math.floor((1 - player.atk / ATK_TIME) * L.length);
     else if (name === "death") i = Math.floor(player.t * L.length);
     else if (name === "crouch") i = player.vz > 0 ? 1 : 3;
     else if (name === "run") i = Math.floor(player.t * 12) % L.length;
-    const f = sprite.data.frames[L[Math.max(0, Math.min(L.length - 1, i))]];
+
+    const frame = L[Math.max(0, Math.min(L.length - 1, i))];
+    const f = sprite.data.frames[frame];
+    if (!f) return;
+
     const k = (0.7 + (player.y - horizon) / (H - horizon) * 0.5) * 0.85;
     const sh = 1 - Math.min(0.5, player.z / 300);
     ctx.fillStyle = "rgba(0,0,0,.5)";
