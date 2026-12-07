@@ -172,18 +172,19 @@ export function createGame(canvas, cls, config, sprite) {
       if (hi !== lo) drawFrame(turnFrames[hi], turnBlend);
     }
 
-    function drawCycle(name, fps) {
+    function drawCycle(name, fps, loop = true) {
       const frames = A[name];
       if (!frames?.length) { drawTurnPose(); return; }
-      const frame = frames[Math.floor(player.t * fps) % frames.length];
-      drawFrame(frame);
+      const tick = Math.floor(player.t * fps);
+      const index = loop ? tick % frames.length : Math.min(frames.length - 1, tick);
+      drawFrame(frames[index]);
     }
 
     // Death and the atlas's turn strip retain their own timing. During a turn,
     // continuously blend the correct front/side/back poses. Once facing is
     // settled, use the matching locomotion strip for front, side, or rear travel.
     if (player.dying) {
-      drawCycle("death", 12);
+      drawCycle("death", 12, false);
     } else if (player.turning || !player.moving) {
       drawTurnPose();
     } else if (player.atk > 0 && isBackFacing) {
