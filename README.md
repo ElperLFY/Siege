@@ -27,8 +27,9 @@ Then open http://localhost:8000
 - Move: WASD or arrow keys
 - Crouch: hold C or Ctrl while grounded; movement speed is reduced
 - Jump: Space
-- Down slam: press Ctrl while airborne to dive down and damage nearby enemies on impact
+- Down slam: press C or Ctrl while airborne to dive down and damage nearby enemies on impact
 - Attack: click or press J
+- Samurai ability 1: press 1 to throw the katana; it damages enemies along its path, then automatically returns
 - Menu: Esc
 
 Down-slam damage scales inversely with walk speed as a weight proxy. With the current class stats, the Samurai deals 18 damage and the Knight deals 50 damage per slam.
@@ -46,7 +47,8 @@ Zombies spawn with weighted variety. Each type has its own size, color, overhead
 ## Level progression
 - Each level starts a finite enemy wave. Level 1 requires 8 kills; each new level adds 4 more enemies to the quota.
 - Once the quota is reached and the arena is clear, the sealed red neon door opens into a dark void.
-- Walk into the open doorway to descend to the next level. The game fades between levels.
+- The portal is fixed into a stone wall at the far edge of the arena; the player cannot walk behind or over the wall. Approach the doorway to descend to the next level.
+- The battlefield is enclosed by dark masonry walls with no blood-moon background; side and rear boundaries constrain player movement.
 - Enemy health, speed, damage, and size increase as levels rise; spawn pacing also becomes faster and the number of simultaneous enemies grows.
 - Level 1 uses all four zombie types. Level 2 favors tougher types, Level 3 heavily favors Brutes and Stalkers, and Level 4 onward spawns only Brutes and Stalkers.
 
