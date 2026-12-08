@@ -25,6 +25,7 @@ export function createGame(canvas, cls, config, sprite) {
   let player, enemies, blood, popups, shockwaves, spawnT, kills;
   let level = 1, levelKills = 0, levelQuota = 8, levelSpawned = 0;
   let gateOpen = false, gateOpening = 0, transitionPhase = "", transitionTimer = 0;
+  let thrownSword = null;
   let raf = 0, last = 0;
 
   function chooseZombieType() {
@@ -42,7 +43,7 @@ export function createGame(canvas, cls, config, sprite) {
   }
 
   function gatePosition() {
-    return { x: W / 2, y: horizon + 94 * worldScale };
+    return { x: W / 2, y: horizon + 20 * worldScale };
   }
 
   function beginLevel(nextLevel) {
@@ -52,6 +53,7 @@ export function createGame(canvas, cls, config, sprite) {
     levelSpawned = 0;
     gateOpen = false;
     gateOpening = 0;
+    thrownSword = null;
     enemies = [];
     blood = [];
     popups = [];
@@ -124,11 +126,14 @@ export function createGame(canvas, cls, config, sprite) {
     const alreadyDown = keys.has(e.code);
     keys.add(e.code);
     if (e.code === "Space") { e.preventDefault(); if (!alreadyDown) jump(); }
-    if (e.code === "ControlLeft" || e.code === "ControlRight") {
-      e.preventDefault();
-      if (!alreadyDown && player.z > 0) downSlam();
+    if (e.code === "ControlLeft" || e.code === "ControlRight" || e.code === "KeyC") {
+      if (player.z > 0) {
+        e.preventDefault();
+        if (!alreadyDown) downSlam();
+      }
     }
     if (e.code === "KeyJ" && !alreadyDown) attack();
+    if (e.code === "KeyF" && !alreadyDown) throwSword();
   };
   const onUp = e => keys.delete(e.code);
   const onClick = () => attack();
@@ -186,6 +191,51 @@ export function createGame(canvas, cls, config, sprite) {
     }
   }
 
+  function throwSword() {
+    if (thrownSword || player.dying || player.slam) return;
+    const dx = Math.sin(player.facingAngle);
+    const dy = -Math.cos(player.facingAngle);
+    thrownSword = {
+      x: player.x + dx * 22 * worldScale,
+      y: player.y + dy * 22 * worldScale,
+      vx: dx * 620 * worldScale,
+      vy: dy * 620 * worldScale,
+      phase: "out",
+      age: 0,
+      hit: new Set()
+    };
+    playSfx("attack");
+  }
+
+  function updateSword(dt) {
+    if (!thrownSword) return;
+    const blade = thrownSword;
+    blade.age += dt;
+    if (blade.phase === "out") {
+      blade.x += blade.vx * dt;
+      blade.y += blade.vy * dt;
+      for (const enemy of enemies) {
+        if (enemy.hp > 0 && !blade.hit.has(enemy) &&
+            Math.hypot(enemy.x - blade.x, (enemy.y - blade.y) * 1.6) < 34 * worldScale) {
+          blade.hit.add(enemy);
+          damageEnemy(enemy, Math.round(s.damage * 1.35));
+          popups.push({ x: enemy.x, y: enemy.y - 60, text: String(Math.round(s.damage * 1.35)), t: 0.6 });
+          splat(enemy.x, enemy.y, 10);
+          playSfx("hit");
+        }
+      }
+      if (blade.age > 0.48 || blade.x < -40 || blade.x > W + 40 ||
+          blade.y < horizon - 80 || blade.y > H + 40) blade.phase = "return";
+    } else {
+      const dx = player.x - blade.x, dy = player.y - blade.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance < 24 * worldScale) { thrownSword = null; return; }
+      const speed = 820 * worldScale;
+      blade.x += dx / distance * speed * dt;
+      blade.y += dy / distance * speed * dt;
+    }
+  }
+
   function update(dt) {
     if (transitionPhase) {
       transitionTimer -= dt;
@@ -237,6 +287,7 @@ export function createGame(canvas, cls, config, sprite) {
       }
     }
     player.cd -= dt; player.swing -= dt; player.inv -= dt; player.atk -= dt; player.t += dt;
+    updateSword(dt);
 
     // Each level has a larger finite wave and tighter spawn pacing.
     spawnT -= dt;
@@ -275,8 +326,9 @@ export function createGame(canvas, cls, config, sprite) {
     if (gateOpen) {
       gateOpening = Math.min(1, gateOpening + dt * 2.2);
       const gate = gatePosition();
-      const gateDistance = Math.hypot(player.x - gate.x, (player.y - gate.y) * 1.6);
-      if (gateOpening >= 0.98 && gateDistance <= 42 * worldScale) {
+      const gateDistance = Math.hypot(player.x - gate.x, Math.max(0, player.y - gate.y) * 1.6);
+      if (gateOpening >= 0.98 && player.y <= gate.y + 48 * worldScale &&
+          Math.abs(player.x - gate.x) <= 42 * worldScale) {
         transitionPhase = "out";
         transitionTimer = 0.5;
         keys.clear();
@@ -411,10 +463,32 @@ export function createGame(canvas, cls, config, sprite) {
     }
   }
 
+  function drawSword() {
+    if (!thrownSword) return;
+    const blade = thrownSword;
+    const angle = Math.atan2(blade.vy, blade.vx) + Math.PI / 2;
+    ctx.save();
+    ctx.translate(blade.x, blade.y);
+    ctx.rotate(angle);
+    ctx.shadowColor = "#b9e8ff";
+    ctx.shadowBlur = 14 * worldScale;
+    ctx.fillStyle = "#d9f4ff";
+    ctx.beginPath();
+    ctx.moveTo(0, -25 * worldScale);
+    ctx.lineTo(5 * worldScale, 8 * worldScale);
+    ctx.lineTo(0, 15 * worldScale);
+    ctx.lineTo(-5 * worldScale, 8 * worldScale);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#9b6b3b";
+    ctx.fillRect(-2 * worldScale, 12 * worldScale, 4 * worldScale, 12 * worldScale);
+    ctx.restore();
+  }
+
   function drawGate() {
     const gate = gatePosition();
     const x = gate.x, baseY = gate.y;
-    const doorW = 82 * worldScale, doorH = 132 * worldScale;
+    const doorW = 42 * worldScale, doorH = 68 * worldScale;
     const opening = gateOpening;
     const pulse = 0.82 + Math.sin(player.t * 5) * 0.12;
 
@@ -502,6 +576,7 @@ export function createGame(canvas, cls, config, sprite) {
     for (let i = -10; i <= 10; i++) { ctx.beginPath(); ctx.moveTo(W / 2 + i * 40, horizon); ctx.lineTo(W / 2 + i * 140, H); ctx.stroke(); }
     // The sealed door becomes a neon void portal once the wave is cleared.
     drawGate();
+    drawSword();
     // blood stains on the floor
     ctx.fillStyle = "rgba(142,11,22,.8)";
     for (const b of blood) if (b.stain) ctx.fillRect(b.x, b.y, 4, 2);
