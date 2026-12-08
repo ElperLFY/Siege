@@ -25,13 +25,26 @@ Then open http://localhost:8000
 
 ## Controls
 - Move: WASD or arrow keys
-- Crouch: hold Ctrl while grounded; movement speed is reduced
+- Crouch: hold C or Ctrl while grounded; movement speed is reduced
 - Jump: Space
 - Down slam: press Ctrl while airborne to dive down and damage nearby enemies on impact
 - Attack: click or press J
 - Menu: Esc
 
 Down-slam damage scales inversely with walk speed as a weight proxy. With the current class stats, the Samurai deals 18 damage and the Knight deals 50 damage per slam.
+
+## Zombie types
+| Zombie | Health | Speed | Contact damage |
+|--------|-------:|------:|---------------:|
+| Shambler | 36 | 55 | 8 |
+| Runner | 22 | 122 | 7 |
+| Brute | 90 | 38 | 22 |
+| Stalker | 48 | 82 | 13 |
+
+Zombies spawn with weighted variety. Each type has its own size, color, overhead health bar, movement speed, and contact damage.
+
+## Arena
+The gameplay canvas fills the browser viewport and resizes with the window. Rendering uses a capped device-pixel ratio for sharper display on high-density screens.
 
 ## Classes
 | Class   | Speed | Damage | Attack speed |
