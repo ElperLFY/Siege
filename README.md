@@ -43,6 +43,13 @@ Down-slam damage scales inversely with walk speed as a weight proxy. With the cu
 
 Zombies spawn with weighted variety. Each type has its own size, color, overhead health bar, movement speed, and contact damage.
 
+## Level progression
+- Each level starts a finite enemy wave. Level 1 requires 8 kills; each new level adds 4 more enemies to the quota.
+- Once the quota is reached and the arena is clear, the sealed red neon door opens into a dark void.
+- Walk into the open doorway to descend to the next level. The game fades between levels.
+- Enemy health, speed, damage, and size increase as levels rise; spawn pacing also becomes faster and the number of simultaneous enemies grows.
+- Level 1 uses all four zombie types. Level 2 favors tougher types, Level 3 heavily favors Brutes and Stalkers, and Level 4 onward spawns only Brutes and Stalkers.
+
 ## Arena
 The gameplay canvas fills the browser viewport and resizes with the window. Rendering uses a capped device-pixel ratio for sharper display on high-density screens.
 
