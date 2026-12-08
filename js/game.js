@@ -532,7 +532,23 @@ export function createGame(canvas, cls, config, sprite) {
     for (const p of popups) ctx.fillText(p.text, p.x - 8 * worldScale, p.y);
     ctx.fillStyle = "#000"; ctx.fillRect(14 * worldScale, 14 * worldScale, 204 * worldScale, 16 * worldScale);
     ctx.fillStyle = cls.color; ctx.fillRect(16 * worldScale, 16 * worldScale, 200 * worldScale * Math.max(0, player.hp) / s.hp, 12 * worldScale);
-    ctx.fillStyle = "#eee3d1"; ctx.fillText(`${cls.kanji}  ${cls.name}   Kills: ${kills}`, 16 * worldScale, 52 * worldScale);
+    ctx.fillStyle = "#eee3d1";
+    ctx.fillText(`${cls.kanji}  ${cls.name}   Kills: ${kills}`, 16 * worldScale, 52 * worldScale);
+    ctx.font = "bold " + (15 * worldScale) + "px sans-serif";
+    ctx.fillText("LEVEL " + level + "   WAVE " + levelKills + "/" + levelQuota, 16 * worldScale, 76 * worldScale);
+
+    if (transitionPhase) {
+      const fade = transitionPhase === "out" ? 1 - transitionTimer / 0.5 : transitionTimer / 0.5;
+      ctx.fillStyle = "rgba(0,0,0," + Math.max(0, Math.min(1, fade)) + ")";
+      ctx.fillRect(0, 0, W, H);
+      if (fade > 0.55) {
+        ctx.fillStyle = "#ff294e";
+        ctx.textAlign = "center";
+        ctx.font = "bold " + (28 * worldScale) + "px serif";
+        ctx.fillText(transitionPhase === "out" ? "DESCENDING..." : "LEVEL " + level, W / 2, H / 2);
+        ctx.textAlign = "start";
+      }
+    }
   }
 
   function loop(t) {
