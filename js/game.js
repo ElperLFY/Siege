@@ -566,12 +566,12 @@ export function createGame(canvas, cls, config, sprite) {
       }
     }
 
-    // Dark stone buttresses frame the sealed passage.
-    for (const x of [32, W - 48]) {
+    // Dark stone buttresses frame the sealed passage at every viewport size.
+    for (const x of [32 * worldScale, W - 50 * worldScale]) {
       ctx.fillStyle = "rgba(5,4,7,0.72)";
-      ctx.fillRect(x * worldScale, 0, 18 * worldScale, wallBottom);
+      ctx.fillRect(x, 0, 18 * worldScale, wallBottom);
       ctx.fillStyle = "rgba(92,43,50,0.18)";
-      ctx.fillRect((x + 18) * worldScale, 0, 3 * worldScale, wallBottom);
+      ctx.fillRect(x + 18 * worldScale, 0, 3 * worldScale, wallBottom);
     }
     ctx.fillStyle = "rgba(4,3,5,0.72)";
     ctx.fillRect(0, wallBottom - 8 * worldScale, W, 8 * worldScale);
