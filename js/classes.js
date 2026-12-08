@@ -1,6 +1,6 @@
 import { playSfx } from "./audio.js";
 
-const STAT_MAX = { hp: 150, speed: 280, damage: 22, attackSpeed: 2.5 };
+const STAT_MAX = { hp: 200, speed: 280, damage: 35, attackSpeed: 2.5 };
 const LABELS = { hp: "Health", speed: "Speed", damage: "Damage", attackSpeed: "Atk speed" };
 
 export async function loadClasses() {
