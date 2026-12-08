@@ -22,16 +22,66 @@ export function createGame(canvas, cls, config, sprite) {
     { id: "brute", label: "BRUTE", spawnWeight: 18, hp: 90, speed: 38, damage: 22, width: 48, height: 64, color: "#54232a" },
     { id: "stalker", label: "STALKER", spawnWeight: 10, hp: 48, speed: 82, damage: 13, width: 30, height: 56, color: "#81705c" }
   ];
-  let player, enemies, blood, popups, shockwaves, spawnT, kills, raf = 0, last = 0;
+  let player, enemies, blood, popups, shockwaves, spawnT, kills;
+  let level = 1, levelKills = 0, levelQuota = 8, levelSpawned = 0;
+  let gateOpen = false, gateOpening = 0, transitionPhase = "", transitionTimer = 0;
+  let raf = 0, last = 0;
 
   function chooseZombieType() {
-    const roll = Math.random() * 100;
+    const weights = level >= 4 ? [0, 0, 55, 45]
+      : level === 3 ? [14, 8, 39, 39]
+      : level === 2 ? [32, 18, 27, 23]
+      : [44, 28, 18, 10];
+    const roll = Math.random() * weights.reduce((sum, value) => sum + value, 0);
     let total = 0;
-    for (const type of ZOMBIE_TYPES) {
-      total += type.spawnWeight;
-      if (roll < total) return type;
+    for (let i = 0; i < ZOMBIE_TYPES.length; i++) {
+      total += weights[i];
+      if (roll < total) return ZOMBIE_TYPES[i];
     }
-    return ZOMBIE_TYPES[0];
+    return ZOMBIE_TYPES[ZOMBIE_TYPES.length - 1];
+  }
+
+  function gatePosition() {
+    return { x: W / 2, y: horizon + 94 * worldScale };
+  }
+
+  function beginLevel(nextLevel) {
+    level = nextLevel;
+    levelKills = 0;
+    levelQuota = 8 + (level - 1) * 4;
+    levelSpawned = 0;
+    gateOpen = false;
+    gateOpening = 0;
+    enemies = [];
+    blood = [];
+    popups = [];
+    shockwaves = [];
+    spawnT = 0.65;
+    keys.clear();
+    if (player) {
+      player.x = W / 2;
+      player.y = H * 0.74;
+      player.z = 0;
+      player.vz = 0;
+      player.slam = false;
+      player.crouching = false;
+      player.inv = 1.2;
+      player.cd = 0;
+      player.swing = 0;
+      player.atk = 0;
+      player.t = 0;
+    }
+  }
+
+  function damageEnemy(enemy, amount) {
+    if (enemy.hp <= 0) return;
+    enemy.hp -= amount;
+    if (enemy.hp <= 0) {
+      enemy.hp = 0;
+      levelKills++;
+      kills++;
+      splat(enemy.x, enemy.y, 24);
+    }
   }
 
   function resizeCanvas() {
@@ -59,8 +109,11 @@ export function createGame(canvas, cls, config, sprite) {
 
   function reset() {
     keys.clear();
-    player = { x: W / 2, y: H * 0.7, z: 0, vz: 0, hp: s.hp, cd: 0, swing: 0, face: 1, facingAngle: 0, targetFacingAngle: 0, turning: false, inv: 0, t: 0, atk: 0, moving: false, crouching: false, slam: false, dying: 0 };
-    enemies = []; blood = []; popups = []; shockwaves = []; spawnT = 1; kills = 0;
+    player = { x: W / 2, y: H * 0.74, z: 0, vz: 0, hp: s.hp, cd: 0, swing: 0, face: 1, facingAngle: 0, targetFacingAngle: 0, turning: false, inv: 0, t: 0, atk: 0, moving: false, crouching: false, slam: false, dying: 0 };
+    kills = 0;
+    transitionPhase = "";
+    transitionTimer = 0;
+    beginLevel(1);
   }
 
   function angleDelta(from, to) {
@@ -100,11 +153,10 @@ export function createGame(canvas, cls, config, sprite) {
     for (const e of enemies) {
       const d = Math.hypot(e.x - player.x, (e.y - player.y) * 1.6);
       if (e.hp > 0 && d <= SLAM_RADIUS * worldScale) {
-        e.hp -= SLAM_DAMAGE;
+        damageEnemy(e, SLAM_DAMAGE);
         hits++;
         popups.push({ x: e.x, y: e.y - 60, text: String(SLAM_DAMAGE), t: 0.75 });
         splat(e.x, e.y, 16);
-        if (e.hp <= 0) { kills++; splat(e.x, e.y, 24); }
       }
     }
     if (!hits) popups.push({ x: player.x, y: player.y - 85, text: "SLAM", t: 0.55 });
@@ -126,16 +178,29 @@ export function createGame(canvas, cls, config, sprite) {
     playSfx("attack");
     for (const e of enemies) {
       if (e.hp > 0 && Math.hypot(e.x - player.x, (e.y - player.y) * 1.6) < s.range * worldScale) {
-        e.hp -= s.damage;
+        damageEnemy(e, s.damage);
         popups.push({ x: e.x, y: e.y - 60, text: s.damage, t: 0.6 });
         splat(e.x, e.y, 10);
         playSfx("hit");
-        if (e.hp <= 0) { kills++; splat(e.x, e.y, 24); }
       }
     }
   }
 
   function update(dt) {
+    if (transitionPhase) {
+      transitionTimer -= dt;
+      if (transitionTimer <= 0) {
+        if (transitionPhase === "out") {
+          beginLevel(level + 1);
+          transitionPhase = "in";
+          transitionTimer = 0.5;
+        } else {
+          transitionPhase = "";
+          transitionTimer = 0;
+        }
+      }
+      return;
+    }
     if (player.dying) { player.dying -= dt; player.t += dt; if (player.dying <= 0) reset(); return; }
     player.crouching = player.z === 0 && (keys.has("ControlLeft") || keys.has("ControlRight") || keys.has("KeyC"));
     const dx = (keys.has("KeyD") || keys.has("ArrowRight")) - (keys.has("KeyA") || keys.has("ArrowLeft"));
@@ -173,18 +238,26 @@ export function createGame(canvas, cls, config, sprite) {
     }
     player.cd -= dt; player.swing -= dt; player.inv -= dt; player.atk -= dt; player.t += dt;
 
-    // enemies
+    // Each level has a larger finite wave and tighter spawn pacing.
     spawnT -= dt;
-    if (spawnT <= 0 && enemies.length < 6) {
-      spawnT = 1.8;
+    const maxAlive = Math.min(18, 6 + level * 2);
+    const spawnInterval = Math.max(0.42, 1.5 - (level - 1) * 0.075);
+    if (levelSpawned < levelQuota && spawnT <= 0 && enemies.length < maxAlive) {
+      spawnT = spawnInterval;
       const type = chooseZombieType();
+      const healthScale = 1 + (level - 1) * 0.18;
+      const speedScale = 1 + Math.min(0.6, (level - 1) * 0.07);
+      const damageScale = 1 + (level - 1) * 0.14;
+      const sizeScale = 1 + Math.min(0.5, (level - 1) * 0.04);
       enemies.push({
         type: type.id, label: type.label,
         x: Math.random() < 0.5 ? 10 * worldScale : W - 10 * worldScale,
         y: horizon + 50 * worldScale + Math.random() * Math.max(1, H - horizon - 70 * worldScale),
-        hp: type.hp, maxHp: type.hp, speed: type.speed, damage: type.damage,
-        width: type.width, height: type.height, color: type.color
+        hp: Math.round(type.hp * healthScale), maxHp: Math.round(type.hp * healthScale),
+        speed: type.speed * speedScale, damage: Math.round(type.damage * damageScale),
+        width: type.width * sizeScale, height: type.height * sizeScale, color: type.color
       });
+      levelSpawned++;
     }
     for (const e of enemies) {
       const ax = player.x - e.x, ay = (player.y - e.y) * 1.6, d = Math.hypot(ax, ay) || 1;
@@ -197,6 +270,19 @@ export function createGame(canvas, cls, config, sprite) {
       }
     }
     enemies = enemies.filter(e => e.hp > 0);
+
+    if (levelKills >= levelQuota && enemies.length === 0) gateOpen = true;
+    if (gateOpen) {
+      gateOpening = Math.min(1, gateOpening + dt * 2.2);
+      const gate = gatePosition();
+      const gateDistance = Math.hypot(player.x - gate.x, (player.y - gate.y) * 1.6);
+      if (gateOpening >= 0.98 && gateDistance <= 42 * worldScale) {
+        transitionPhase = "out";
+        transitionTimer = 0.5;
+        keys.clear();
+      }
+    }
+
     if (player.hp <= 0 && !player.dying) { player.dying = 1; player.t = 0; }
 
     for (const b of blood) {
@@ -325,6 +411,84 @@ export function createGame(canvas, cls, config, sprite) {
     }
   }
 
+  function drawGate() {
+    const gate = gatePosition();
+    const x = gate.x, baseY = gate.y;
+    const doorW = 82 * worldScale, doorH = 132 * worldScale;
+    const opening = gateOpening;
+    const pulse = 0.82 + Math.sin(player.t * 5) * 0.12;
+
+    ctx.save();
+    ctx.shadowColor = "#ff123f";
+    ctx.shadowBlur = (gateOpen ? 28 : 9) * worldScale;
+    ctx.beginPath();
+    ctx.moveTo(x - doorW / 2, baseY);
+    ctx.lineTo(x - doorW / 2, baseY - doorH * 0.72);
+    ctx.quadraticCurveTo(x - doorW / 2, baseY - doorH, x, baseY - doorH);
+    ctx.quadraticCurveTo(x + doorW / 2, baseY - doorH, x + doorW / 2, baseY - doorH * 0.72);
+    ctx.lineTo(x + doorW / 2, baseY);
+    ctx.closePath();
+    ctx.fillStyle = "#16050b";
+    ctx.fill();
+    ctx.lineWidth = 4 * worldScale;
+    ctx.strokeStyle = gateOpen
+      ? "rgba(255,24,65," + (0.65 + opening * 0.35) + ")"
+      : "rgba(154,18,43,0.65)";
+    ctx.stroke();
+
+    if (gateOpen) {
+      ctx.globalAlpha = opening;
+      ctx.shadowBlur = 22 * worldScale;
+      ctx.shadowColor = "#f00038";
+      ctx.fillStyle = "#020105";
+      ctx.beginPath();
+      ctx.ellipse(x, baseY - doorH * 0.49, doorW * 0.34, doorH * 0.43, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,18,56," + (0.45 + pulse * 0.45) + ")";
+      ctx.lineWidth = 2.5 * worldScale;
+      ctx.beginPath();
+      ctx.ellipse(x, baseY - doorH * 0.49, doorW * (0.25 + pulse * 0.035), doorH * 0.35, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = "rgba(255,70,95,0.7)";
+      ctx.lineWidth = 1.2 * worldScale;
+      ctx.beginPath();
+      ctx.moveTo(x - doorW * 0.18, baseY - doorH * 0.18);
+      ctx.quadraticCurveTo(x + Math.sin(player.t * 3) * doorW * 0.18, baseY - doorH * 0.55, x + doorW * 0.12, baseY - doorH * 0.82);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "#390812";
+      ctx.fillRect(x - doorW * 0.39, baseY - doorH * 0.83, doorW * 0.78, doorH * 0.8);
+      ctx.strokeStyle = "rgba(255,30,58,0.36)";
+      ctx.lineWidth = 2 * worldScale;
+      ctx.beginPath();
+      ctx.moveTo(x, baseY - doorH * 0.82);
+      ctx.lineTo(x, baseY - doorH * 0.04);
+      ctx.moveTo(x - doorW * 0.37, baseY - doorH * 0.44);
+      ctx.lineTo(x + doorW * 0.37, baseY - doorH * 0.44);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.save();
+    ctx.textAlign = "center";
+    ctx.font = "bold " + Math.max(10, 12 * worldScale) + "px sans-serif";
+    ctx.fillStyle = gateOpen ? "#ff8397" : "#b85b6c";
+    ctx.shadowColor = "#ff123f";
+    ctx.shadowBlur = gateOpen ? 13 * worldScale : 3 * worldScale;
+    ctx.fillText(gateOpen ? "GATE OPEN" : "SEALED", x, baseY - doorH - 12 * worldScale);
+    if (gateOpen) {
+      const near = Math.hypot(player.x - x, (player.y - baseY) * 1.6) < 150 * worldScale;
+      ctx.font = "bold " + Math.max(11, 14 * worldScale) + "px sans-serif";
+      ctx.fillStyle = "#fff0f2";
+      ctx.fillText(near ? "WALK INTO THE VOID" : "ENTER TO DESCEND", x, baseY + 25 * worldScale);
+    } else {
+      ctx.font = Math.max(9, 10 * worldScale) + "px sans-serif";
+      ctx.fillStyle = "rgba(238,227,209,0.7)";
+      ctx.fillText("CLEAR THE WAVE", x, baseY + 18 * worldScale);
+    }
+    ctx.restore();
+  }
+
   function draw() {
     // night sky with a huge blood moon
     ctx.fillStyle = "#12070a"; ctx.fillRect(0, 0, W, horizon);
@@ -336,6 +500,8 @@ export function createGame(canvas, cls, config, sprite) {
     ctx.fillStyle = g; ctx.fillRect(0, horizon, W, H - horizon);
     ctx.strokeStyle = "rgba(238,227,209,.05)";
     for (let i = -10; i <= 10; i++) { ctx.beginPath(); ctx.moveTo(W / 2 + i * 40, horizon); ctx.lineTo(W / 2 + i * 140, H); ctx.stroke(); }
+    // The sealed door becomes a neon void portal once the wave is cleared.
+    drawGate();
     // blood stains on the floor
     ctx.fillStyle = "rgba(142,11,22,.8)";
     for (const b of blood) if (b.stain) ctx.fillRect(b.x, b.y, 4, 2);
