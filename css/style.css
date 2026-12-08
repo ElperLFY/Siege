@@ -4,7 +4,7 @@
   --font:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho",serif;
 }
 *{box-sizing:border-box;margin:0}
-html,body{height:100%}
+html,body{width:100%;height:100%;overflow:hidden}
 body{background:radial-gradient(ellipse at 50% 0%,#2a0b0f,var(--sumi) 70%);color:var(--washi);font-family:var(--font);font-size:18px;display:grid;place-items:center}
 #app{width:min(960px,100%);padding:16px}
 .screen{display:none;flex-direction:column;align-items:center;gap:28px;text-align:center;position:relative}
@@ -36,6 +36,7 @@ h2{font-size:2rem;font-weight:800;border-bottom:3px solid var(--crimson);padding
 .bar{height:8px;background:#000;transform:skewX(-20deg)}
 .bar i{display:block;height:100%;background:var(--accent)}
 
-#game{width:100%;height:auto;background:#000;border:2px solid var(--blood)}
-.hint{color:var(--ash);font-size:.9rem}
+#screen-game.active{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;z-index:20;display:block;overflow:hidden}
+#game{display:block;width:100vw;height:100vh;height:100dvh;max-width:none;background:#000;border:0}
+#screen-game .hint{position:absolute;left:50%;bottom:max(10px,env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 24px);padding:8px 14px;border:1px solid rgba(238,227,209,.22);background:rgba(12,6,7,.72);color:var(--washi);font-size:clamp(.65rem,1.3vw,.9rem);line-height:1.35;text-align:center;pointer-events:none}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
