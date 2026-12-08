@@ -6,6 +6,7 @@ export function createGame(canvas, cls, config, sprite) {
   const BASE_W = config.canvas.width, BASE_H = config.canvas.height;
   let W = BASE_W, H = BASE_H, horizon = config.world.horizonY, worldScale = 1, pixelRatio = 1;
   const s = cls.stats;
+  const isSamurai = String(cls.name || "").toLowerCase() === "samurai";
   const GRAVITY = 1600, JUMP = 560;
   const ATK_TIME = Math.min(0.5, 1 / s.attackSpeed);
   // The atlas turn strip runs from front-facing to back-facing.
@@ -25,7 +26,7 @@ export function createGame(canvas, cls, config, sprite) {
   let player, enemies, blood, popups, shockwaves, spawnT, kills;
   let level = 1, levelKills = 0, levelQuota = 8, levelSpawned = 0;
   let gateOpen = false, gateOpening = 0, transitionPhase = "", transitionTimer = 0;
-  let thrownSword = null;
+  let thrownSword = null, swordCooldown = 0;
   let raf = 0, last = 0;
 
   function chooseZombieType() {
@@ -43,7 +44,8 @@ export function createGame(canvas, cls, config, sprite) {
   }
 
   function gatePosition() {
-    return { x: W / 2, y: horizon + 20 * worldScale };
+    // The gate is fixed to the far wall, just beyond the playable floor edge.
+    return { x: W / 2, y: horizon + 40 * worldScale };
   }
 
   function beginLevel(nextLevel) {
@@ -54,6 +56,7 @@ export function createGame(canvas, cls, config, sprite) {
     gateOpen = false;
     gateOpening = 0;
     thrownSword = null;
+    swordCooldown = 0;
     enemies = [];
     blood = [];
     popups = [];
@@ -133,7 +136,10 @@ export function createGame(canvas, cls, config, sprite) {
       }
     }
     if (e.code === "KeyJ" && !alreadyDown) attack();
-    if (e.code === "KeyF" && !alreadyDown) throwSword();
+    if ((e.code === "Digit1" || e.code === "Numpad1") && !alreadyDown) {
+      e.preventDefault();
+      useSwordAbility();
+    }
   };
   const onUp = e => keys.delete(e.code);
   const onClick = () => attack();
@@ -191,49 +197,82 @@ export function createGame(canvas, cls, config, sprite) {
     }
   }
 
-  function throwSword() {
-    if (thrownSword || player.dying || player.slam) return;
-    const dx = Math.sin(player.facingAngle);
-    const dy = -Math.cos(player.facingAngle);
+  function useSwordAbility() {
+    if (!isSamurai || player.dying || player.slam || thrownSword || swordCooldown > 0) return;
+    const directionX = Math.sin(player.facingAngle);
+    // In this arena positive Y points toward the camera: angle 0 is forward.
+    const directionY = Math.cos(player.facingAngle);
     thrownSword = {
-      x: player.x + dx * 22 * worldScale,
-      y: player.y + dy * 22 * worldScale,
-      vx: dx * 620 * worldScale,
-      vy: dy * 620 * worldScale,
+      x: player.x + directionX * 28 * worldScale,
+      y: player.y + directionY * 28 * worldScale,
+      prevX: player.x,
+      prevY: player.y,
+      vx: directionX * 760 * worldScale,
+      vy: directionY * 760 * worldScale,
       phase: "out",
       age: 0,
       hit: new Set()
     };
+    swordCooldown = 3.2;
+    player.atk = ATK_TIME;
+    player.t = 0;
     playSfx("attack");
+  }
+
+  function distanceToSwordSegment(px, py, x1, y1, x2, y2) {
+    const sx = x2 - x1, sy = (y2 - y1) * 1.6;
+    const ex = px - x1, ey = (py - y1) * 1.6;
+    const lengthSq = sx * sx + sy * sy;
+    const t = lengthSq ? Math.max(0, Math.min(1, (ex * sx + ey * sy) / lengthSq)) : 0;
+    return Math.hypot(ex - sx * t, ey - sy * t);
+  }
+
+  function hitEnemiesWithSword(blade, fromX, fromY, toX, toY) {
+    const damage = Math.max(24, Math.round(s.damage * 2.5));
+    for (const enemy of enemies) {
+      if (enemy.hp <= 0 || blade.hit.has(enemy)) continue;
+      const distance = distanceToSwordSegment(enemy.x, enemy.y, fromX, fromY, toX, toY);
+      if (distance <= 42 * worldScale) {
+        blade.hit.add(enemy);
+        damageEnemy(enemy, damage);
+        popups.push({ x: enemy.x, y: enemy.y - 60, text: String(damage), t: 0.7 });
+        splat(enemy.x, enemy.y, 14);
+        playSfx("hit");
+      }
+    }
   }
 
   function updateSword(dt) {
     if (!thrownSword) return;
     const blade = thrownSword;
     blade.age += dt;
+    blade.prevX = blade.x;
+    blade.prevY = blade.y;
+
     if (blade.phase === "out") {
       blade.x += blade.vx * dt;
       blade.y += blade.vy * dt;
-      for (const enemy of enemies) {
-        if (enemy.hp > 0 && !blade.hit.has(enemy) &&
-            Math.hypot(enemy.x - blade.x, (enemy.y - blade.y) * 1.6) < 34 * worldScale) {
-          blade.hit.add(enemy);
-          damageEnemy(enemy, Math.round(s.damage * 1.35));
-          popups.push({ x: enemy.x, y: enemy.y - 60, text: String(Math.round(s.damage * 1.35)), t: 0.6 });
-          splat(enemy.x, enemy.y, 10);
-          playSfx("hit");
-        }
+      hitEnemiesWithSword(blade, blade.prevX, blade.prevY, blade.x, blade.y);
+      if (blade.age >= 0.68 || blade.x < -60 || blade.x > W + 60 ||
+          blade.y < horizon - 100 || blade.y > H + 60) {
+        blade.phase = "return";
       }
-      if (blade.age > 0.48 || blade.x < -40 || blade.x > W + 40 ||
-          blade.y < horizon - 80 || blade.y > H + 40) blade.phase = "return";
-    } else {
-      const dx = player.x - blade.x, dy = player.y - blade.y;
-      const distance = Math.hypot(dx, dy);
-      if (distance < 24 * worldScale) { thrownSword = null; return; }
-      const speed = 820 * worldScale;
-      blade.x += dx / distance * speed * dt;
-      blade.y += dy / distance * speed * dt;
+      return;
     }
+
+    // The return leg continuously steers toward the Samurai and can hit new targets.
+    const dx = player.x - blade.x, dy = player.y - blade.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance <= 28 * worldScale) {
+      thrownSword = null;
+      return;
+    }
+    const speed = 980 * worldScale;
+    blade.vx = dx / distance * speed;
+    blade.vy = dy / distance * speed;
+    blade.x += blade.vx * dt;
+    blade.y += blade.vy * dt;
+    hitEnemiesWithSword(blade, blade.prevX, blade.prevY, blade.x, blade.y);
   }
 
   function update(dt) {
@@ -274,8 +313,9 @@ export function createGame(canvas, cls, config, sprite) {
       ? player.facingAngle + Math.sign(delta) * step
       : player.targetFacingAngle;
     player.face = Math.sin(player.facingAngle) < 0 ? -1 : 1;
-    player.x = Math.max(20 * worldScale, Math.min(W - 20 * worldScale, player.x));
-    player.y = Math.max(horizon + 40 * worldScale, Math.min(H - 20 * worldScale, player.y));
+    // The masonry side walls and rear wall also act as solid arena boundaries.
+    player.x = Math.max(68 * worldScale, Math.min(W - 68 * worldScale, player.x));
+    player.y = Math.max(horizon + 42 * worldScale, Math.min(H - 20 * worldScale, player.y));
 
     // jump physics
     if (player.z > 0 || player.vz > 0) {
@@ -287,6 +327,7 @@ export function createGame(canvas, cls, config, sprite) {
       }
     }
     player.cd -= dt; player.swing -= dt; player.inv -= dt; player.atk -= dt; player.t += dt;
+    swordCooldown = Math.max(0, swordCooldown - dt);
     updateSword(dt);
 
     // Each level has a larger finite wave and tighter spawn pacing.
@@ -302,7 +343,7 @@ export function createGame(canvas, cls, config, sprite) {
       const sizeScale = 1 + Math.min(0.5, (level - 1) * 0.04);
       enemies.push({
         type: type.id, label: type.label,
-        x: Math.random() < 0.5 ? 10 * worldScale : W - 10 * worldScale,
+        x: Math.random() < 0.5 ? 76 * worldScale : W - 76 * worldScale,
         y: horizon + 50 * worldScale + Math.random() * Math.max(1, H - horizon - 70 * worldScale),
         hp: Math.round(type.hp * healthScale), maxHp: Math.round(type.hp * healthScale),
         speed: type.speed * speedScale, damage: Math.round(type.damage * damageScale),
@@ -326,9 +367,9 @@ export function createGame(canvas, cls, config, sprite) {
     if (gateOpen) {
       gateOpening = Math.min(1, gateOpening + dt * 2.2);
       const gate = gatePosition();
-      const gateDistance = Math.hypot(player.x - gate.x, Math.max(0, player.y - gate.y) * 1.6);
-      if (gateOpening >= 0.98 && player.y <= gate.y + 48 * worldScale &&
-          Math.abs(player.x - gate.x) <= 42 * worldScale) {
+      // The player approaches the doorway at the rear wall; they cannot walk behind or over it.
+      if (gateOpening >= 0.98 && player.y <= horizon + 100 * worldScale &&
+          Math.abs(player.x - gate.x) <= 58 * worldScale) {
         transitionPhase = "out";
         transitionTimer = 0.5;
         keys.clear();
@@ -468,27 +509,104 @@ export function createGame(canvas, cls, config, sprite) {
     const blade = thrownSword;
     const angle = Math.atan2(blade.vy, blade.vx) + Math.PI / 2;
     ctx.save();
+    ctx.lineCap = "round";
+    ctx.shadowColor = "#9bdfff";
+    ctx.shadowBlur = 18 * worldScale;
+    ctx.strokeStyle = "rgba(155,223,255,0.65)";
+    ctx.lineWidth = 5 * worldScale;
+    ctx.beginPath();
+    ctx.moveTo(blade.prevX, blade.prevY);
+    ctx.lineTo(blade.x, blade.y);
+    ctx.stroke();
     ctx.translate(blade.x, blade.y);
     ctx.rotate(angle);
-    ctx.shadowColor = "#b9e8ff";
-    ctx.shadowBlur = 14 * worldScale;
-    ctx.fillStyle = "#d9f4ff";
+    ctx.shadowColor = "#d6efff";
+    ctx.shadowBlur = 18 * worldScale;
+    ctx.fillStyle = "#dff5ff";
     ctx.beginPath();
-    ctx.moveTo(0, -25 * worldScale);
-    ctx.lineTo(5 * worldScale, 8 * worldScale);
-    ctx.lineTo(0, 15 * worldScale);
-    ctx.lineTo(-5 * worldScale, 8 * worldScale);
+    ctx.moveTo(0, -34 * worldScale);
+    ctx.lineTo(4.5 * worldScale, 13 * worldScale);
+    ctx.lineTo(0, 22 * worldScale);
+    ctx.lineTo(-4.5 * worldScale, 13 * worldScale);
     ctx.closePath();
     ctx.fill();
-    ctx.fillStyle = "#9b6b3b";
-    ctx.fillRect(-2 * worldScale, 12 * worldScale, 4 * worldScale, 12 * worldScale);
+    ctx.strokeStyle = "#6b7785";
+    ctx.lineWidth = 1.4 * worldScale;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = "#b88a4d";
+    ctx.fillRect(-10 * worldScale, 18 * worldScale, 20 * worldScale, 4 * worldScale);
+    ctx.fillStyle = "#35241d";
+    ctx.fillRect(-2.8 * worldScale, 20 * worldScale, 5.6 * worldScale, 18 * worldScale);
+    ctx.fillStyle = "#c8a06a";
+    ctx.beginPath(); ctx.arc(0, 40 * worldScale, 3.5 * worldScale, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
+  }
+
+  function drawArenaWalls() {
+    const wallBottom = horizon + 34 * worldScale;
+    const wallGradient = ctx.createLinearGradient(0, 0, 0, wallBottom);
+    wallGradient.addColorStop(0, "#080609");
+    wallGradient.addColorStop(0.7, "#160a0e");
+    wallGradient.addColorStop(1, "#241015");
+    ctx.fillStyle = wallGradient;
+    ctx.fillRect(0, 0, W, wallBottom);
+
+    // Heavy, uneven masonry across the far wall.
+    const brickH = 27 * worldScale, brickW = 92 * worldScale;
+    ctx.lineWidth = 1 * worldScale;
+    for (let row = 0, y = 0; y < wallBottom; row++, y += brickH) {
+      const offset = row % 2 ? -brickW / 2 : 0;
+      for (let x = offset; x < W; x += brickW) {
+        const bx = x + 3 * worldScale, by = y + 3 * worldScale;
+        ctx.fillStyle = row % 2 ? "rgba(44,23,27,0.28)" : "rgba(32,17,21,0.48)";
+        ctx.fillRect(bx, by, brickW - 6 * worldScale, brickH - 6 * worldScale);
+        ctx.strokeStyle = "rgba(111,70,72,0.15)";
+        ctx.strokeRect(bx, by, brickW - 6 * worldScale, brickH - 6 * worldScale);
+      }
+    }
+
+    // Dark stone buttresses frame the sealed passage.
+    for (const x of [32, W - 48]) {
+      ctx.fillStyle = "rgba(5,4,7,0.72)";
+      ctx.fillRect(x * worldScale, 0, 18 * worldScale, wallBottom);
+      ctx.fillStyle = "rgba(92,43,50,0.18)";
+      ctx.fillRect((x + 18) * worldScale, 0, 3 * worldScale, wallBottom);
+    }
+    ctx.fillStyle = "rgba(4,3,5,0.72)";
+    ctx.fillRect(0, wallBottom - 8 * worldScale, W, 8 * worldScale);
+
+    // Perspective side walls enclose the floor instead of leaving open edges.
+    ctx.fillStyle = "#120b0e";
+    ctx.beginPath();
+    ctx.moveTo(0, horizon + 22 * worldScale);
+    ctx.lineTo(38 * worldScale, horizon + 22 * worldScale);
+    ctx.lineTo(70 * worldScale, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(W, horizon + 22 * worldScale);
+    ctx.lineTo(W - 38 * worldScale, horizon + 22 * worldScale);
+    ctx.lineTo(W - 70 * worldScale, H);
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = "rgba(122,76,80,0.2)";
+    ctx.lineWidth = 1.5 * worldScale;
+    for (let i = 1; i <= 5; i++) {
+      const y = horizon + 22 * worldScale + (H - horizon) * i / 6;
+      const inset = 38 * worldScale + 32 * worldScale * i / 6;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(inset, y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(W, y); ctx.lineTo(W - inset, y); ctx.stroke();
+    }
   }
 
   function drawGate() {
     const gate = gatePosition();
     const x = gate.x, baseY = gate.y;
-    const doorW = 42 * worldScale, doorH = 68 * worldScale;
+    const doorW = 108 * worldScale, doorH = 170 * worldScale;
     const opening = gateOpening;
     const pulse = 0.82 + Math.sin(player.t * 5) * 0.12;
 
@@ -564,19 +682,21 @@ export function createGame(canvas, cls, config, sprite) {
   }
 
   function draw() {
-    // night sky with a huge blood moon
-    ctx.fillStyle = "#12070a"; ctx.fillRect(0, 0, W, horizon);
-    ctx.fillStyle = "#a30f1b"; ctx.beginPath(); ctx.arc(W * 0.72, horizon - 30, 90, 0, 7); ctx.fill();
-    ctx.fillStyle = "#d1121f"; ctx.beginPath(); ctx.arc(W * 0.72, horizon - 30, 72, 0, 7); ctx.fill();
-    // floor
-    const g = ctx.createLinearGradient(0, horizon, 0, H);
-    g.addColorStop(0, "#1f0d10"); g.addColorStop(1, "#34171a");
-    ctx.fillStyle = g; ctx.fillRect(0, horizon, W, H - horizon);
-    ctx.strokeStyle = "rgba(238,227,209,.05)";
-    for (let i = -10; i <= 10; i++) { ctx.beginPath(); ctx.moveTo(W / 2 + i * 40, horizon); ctx.lineTo(W / 2 + i * 140, H); ctx.stroke(); }
-    // The sealed door becomes a neon void portal once the wave is cleared.
+    // A sealed stone arena: enclosed masonry, no sun or open skyline.
+    drawArenaWalls();
+    const floorTop = horizon + 34 * worldScale;
+    const g = ctx.createLinearGradient(0, floorTop, 0, H);
+    g.addColorStop(0, "#170b0e"); g.addColorStop(1, "#241216");
+    ctx.fillStyle = g; ctx.fillRect(0, floorTop, W, H - floorTop);
+    ctx.strokeStyle = "rgba(170,117,118,0.055)";
+    for (let i = -10; i <= 10; i++) {
+      ctx.beginPath();
+      ctx.moveTo(W / 2 + i * 38 * worldScale, floorTop);
+      ctx.lineTo(W / 2 + i * 138 * worldScale, H);
+      ctx.stroke();
+    }
+    // The exit is fixed into the far masonry wall, not placed on the walkable floor.
     drawGate();
-    drawSword();
     // blood stains on the floor
     ctx.fillStyle = "rgba(142,11,22,.8)";
     for (const b of blood) if (b.stain) ctx.fillRect(b.x, b.y, 4, 2);
@@ -584,6 +704,8 @@ export function createGame(canvas, cls, config, sprite) {
     const list = [{ e: player, c: cls.color, w: 34, h: player.crouching ? 34 : 54, f: player.inv > 0.6 }, ...enemies.map(e => ({ e, c: e.color, w: e.width, h: e.height }))];
     list.sort((a, b) => a.e.y - b.e.y);
     for (const o of list) (o.e === player && sprite) ? drawSprite(o.f) : drawEntity(o.e, o.c, o.w, o.h, o.f);
+    // Keep the katana on top of actors so its outgoing and return paths remain visible.
+    drawSword();
     // Expanding impact ring for the down slam.
     for (const wave of shockwaves) {
       const progress = 1 - wave.t / 0.38;
@@ -611,6 +733,11 @@ export function createGame(canvas, cls, config, sprite) {
     ctx.fillText(`${cls.kanji}  ${cls.name}   Kills: ${kills}`, 16 * worldScale, 52 * worldScale);
     ctx.font = "bold " + (15 * worldScale) + "px sans-serif";
     ctx.fillText("LEVEL " + level + "   WAVE " + levelKills + "/" + levelQuota, 16 * worldScale, 76 * worldScale);
+    if (isSamurai) {
+      ctx.font = "bold " + (13 * worldScale) + "px sans-serif";
+      ctx.fillStyle = swordCooldown > 0 ? "#a99a95" : "#ff9aaa";
+      ctx.fillText("1  KATANA  " + (swordCooldown > 0 ? swordCooldown.toFixed(1) + "s" : "READY"), 16 * worldScale, 98 * worldScale);
+    }
 
     if (transitionPhase) {
       const fade = transitionPhase === "out" ? 1 - transitionTimer / 0.5 : transitionTimer / 0.5;
