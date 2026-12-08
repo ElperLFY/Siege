@@ -576,7 +576,10 @@ export function createGame(canvas, cls, config, sprite) {
     ctx.fillStyle = "rgba(4,3,5,0.72)";
     ctx.fillRect(0, wallBottom - 8 * worldScale, W, 8 * worldScale);
 
-    // Perspective side walls enclose the floor instead of leaving open edges.
+  }
+
+  function drawSideWalls() {
+    // These stone walls sit on top of the floor layer and visually enclose the arena.
     ctx.fillStyle = "#120b0e";
     ctx.beginPath();
     ctx.moveTo(0, horizon + 22 * worldScale);
@@ -695,6 +698,7 @@ export function createGame(canvas, cls, config, sprite) {
       ctx.lineTo(W / 2 + i * 138 * worldScale, H);
       ctx.stroke();
     }
+    drawSideWalls();
     // The exit is fixed into the far masonry wall, not placed on the walkable floor.
     drawGate();
     // blood stains on the floor
