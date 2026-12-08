@@ -17,12 +17,12 @@
   "knight": {
     "name": "Knight",
     "color": "#a89d92",
-    "description": "Slow and sturdy. Heavy hits, but strikes less often.",
+    "description": "A durable frontline fighter. Slow, deliberate swings deal heavy damage.",
     "stats": {
-      "hp": 140,
+      "hp": 175,
       "speed": 150,
-      "damage": 20,
-      "attackSpeed": 0.9,
+      "damage": 30,
+      "attackSpeed": 0.72,
       "range": 85
     },
     "kanji": "騎士",

@@ -10,8 +10,6 @@ body{background:radial-gradient(ellipse at 50% 0%,#2a0b0f,var(--sumi) 70%);color
 .screen{display:none;flex-direction:column;align-items:center;gap:28px;text-align:center;position:relative}
 .screen.active{display:flex}
 
-.sun{position:absolute;top:-30px;width:300px;height:300px;border-radius:50%;
-  background:radial-gradient(circle,var(--crimson) 0 58%,var(--blood) 72%,transparent 73%);opacity:.85;z-index:0}
 h1{position:relative;z-index:1;display:flex;flex-direction:column;gap:6px;padding:60px 0 40px}
 .kanji-title{font-size:clamp(4rem,16vw,8rem);font-weight:800;line-height:1;color:var(--washi);text-shadow:4px 4px 0 var(--sumi),0 0 30px var(--blood)}
 h1 small{font-size:1.2rem;font-weight:500;letter-spacing:.5em;color:var(--washi)}
