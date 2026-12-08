@@ -7,6 +7,7 @@ export function createGame(canvas, cls, config, sprite) {
   let W = BASE_W, H = BASE_H, horizon = config.world.horizonY, worldScale = 1, pixelRatio = 1;
   const s = cls.stats;
   const isSamurai = String(cls.name || "").toLowerCase() === "samurai";
+  const isKnight = String(cls.name || "").toLowerCase() === "knight";
   const GRAVITY = 1600, JUMP = 560;
   const ATK_TIME = Math.min(0.5, 1 / s.attackSpeed);
   // The atlas turn strip runs from front-facing to back-facing.
@@ -16,6 +17,7 @@ export function createGame(canvas, cls, config, sprite) {
   const weight = Math.max(0, Math.min(1, (LIGHT_CLASS_SPEED - s.speed) / (LIGHT_CLASS_SPEED - HEAVY_CLASS_SPEED)));
   const SLAM_DAMAGE = Math.round(18 + weight * 32);
   const SLAM_RADIUS = 115;
+  const SLAM_COOLDOWN = 3.0;
   const keys = new Set();
   const ZOMBIE_TYPES = [
     { id: "shambler", label: "SHAMBLER", spawnWeight: 44, hp: 36, speed: 55, damage: 8, width: 32, height: 50, color: "#3a0d12" },
@@ -26,7 +28,7 @@ export function createGame(canvas, cls, config, sprite) {
   let player, enemies, blood, popups, shockwaves, spawnT, kills;
   let level = 1, levelKills = 0, levelQuota = 8, levelSpawned = 0;
   let gateOpen = false, gateOpening = 0, transitionPhase = "", transitionTimer = 0;
-  let thrownSword = null, swordCooldown = 0;
+  let thrownSword = null, swordCooldown = 0, slamCooldown = 0;
   let raf = 0, last = 0;
 
   function chooseZombieType() {
@@ -57,6 +59,7 @@ export function createGame(canvas, cls, config, sprite) {
     gateOpening = 0;
     thrownSword = null;
     swordCooldown = 0;
+    slamCooldown = 0;
     enemies = [];
     blood = [];
     popups = [];
@@ -150,9 +153,10 @@ export function createGame(canvas, cls, config, sprite) {
   }
 
   function downSlam() {
-    if (player.z <= 0 || player.slam || player.dying) return;
+    if (player.z <= 0 || player.slam || player.dying || slamCooldown > 0) return;
     player.slam = true;
     player.crouching = false;
+    slamCooldown = SLAM_COOLDOWN;
     player.vz = -1250 * worldScale;
   }
 
@@ -328,6 +332,7 @@ export function createGame(canvas, cls, config, sprite) {
     }
     player.cd -= dt; player.swing -= dt; player.inv -= dt; player.atk -= dt; player.t += dt;
     swordCooldown = Math.max(0, swordCooldown - dt);
+    slamCooldown = Math.max(0, slamCooldown - dt);
     updateSword(dt);
 
     // Each level has a larger finite wave and tighter spawn pacing.
@@ -439,11 +444,23 @@ export function createGame(canvas, cls, config, sprite) {
     function drawFrame(frameIndex, alpha = 1, flip = mirror) {
       const f = sprite.data.frames[frameIndex];
       if (!f || alpha <= 0) return;
+
+      // Knight frame 0 is the standing/front pose. Its atlas crop is 172 px
+      // tall while the other turn poses are 140 px, making idle look oversized.
+      // Normalize only that outlier to the same height and foot baseline as
+      // the rest of the turn strip; action and movement frames stay untouched.
+      const knightIdle = isKnight && frameIndex === 0;
+      const frameScale = knightIdle ? 140 / f.h : 1;
+      const drawWidth = f.w * frameScale;
+      const drawHeight = f.h * frameScale;
+      const anchorX = knightIdle ? 33 : f.ax;
+      const anchorY = knightIdle ? 139 : f.ay;
+
       ctx.save();
       ctx.globalAlpha = (flash ? 0.45 : 1) * alpha;
       ctx.translate(player.x, player.y - player.z);
       ctx.scale((flip ? -1 : 1) * k, k);
-      ctx.drawImage(sprite.img, f.x, f.y, f.w, f.h, -f.ax, -f.ay, f.w, f.h);
+      ctx.drawImage(sprite.img, f.x, f.y, f.w, f.h, -anchorX, -anchorY, drawWidth, drawHeight);
       ctx.restore();
     }
 
@@ -742,6 +759,10 @@ export function createGame(canvas, cls, config, sprite) {
       ctx.fillStyle = swordCooldown > 0 ? "#a99a95" : "#ff9aaa";
       ctx.fillText("1  KATANA  " + (swordCooldown > 0 ? swordCooldown.toFixed(1) + "s" : "READY"), 16 * worldScale, 98 * worldScale);
     }
+    const slamY = isSamurai ? 122 : 98;
+    ctx.font = "bold " + (13 * worldScale) + "px sans-serif";
+    ctx.fillStyle = slamCooldown > 0 ? "#a99a95" : "#d9c8b7";
+    ctx.fillText("DOWN SLAM  " + (slamCooldown > 0.05 ? slamCooldown.toFixed(1) + "s" : "READY"), 16 * worldScale, slamY * worldScale);
 
     if (transitionPhase) {
       const fade = transitionPhase === "out" ? 1 - transitionTimer / 0.5 : transitionTimer / 0.5;
