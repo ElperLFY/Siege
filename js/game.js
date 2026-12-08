@@ -10,12 +10,18 @@ export function createGame(canvas, cls, config, sprite) {
   const ATK_TIME = Math.min(0.5, 1 / s.attackSpeed);
   // The atlas turn strip runs from front-facing to back-facing.
   const TURN_SPEED = Math.PI / 0.28;
+  // Lower walk speed is the weight proxy: slower classes deliver heavier slams.
+  const LIGHT_CLASS_SPEED = 260, HEAVY_CLASS_SPEED = 150;
+  const weight = Math.max(0, Math.min(1, (LIGHT_CLASS_SPEED - s.speed) / (LIGHT_CLASS_SPEED - HEAVY_CLASS_SPEED)));
+  const SLAM_DAMAGE = Math.round(18 + weight * 32);
+  const SLAM_RADIUS = 115;
   const keys = new Set();
-  let player, enemies, blood, popups, spawnT, kills, raf = 0, last = 0;
+  let player, enemies, blood, popups, shockwaves, spawnT, kills, raf = 0, last = 0;
 
   function reset() {
-    player = { x: W / 2, y: H * 0.7, z: 0, vz: 0, hp: s.hp, cd: 0, swing: 0, face: 1, facingAngle: 0, targetFacingAngle: 0, turning: false, inv: 0, t: 0, atk: 0, moving: false, dying: 0 };
-    enemies = []; blood = []; popups = []; spawnT = 1; kills = 0;
+    keys.clear();
+    player = { x: W / 2, y: H * 0.7, z: 0, vz: 0, hp: s.hp, cd: 0, swing: 0, face: 1, facingAngle: 0, targetFacingAngle: 0, turning: false, inv: 0, t: 0, atk: 0, moving: false, crouching: false, slam: false, dying: 0 };
+    enemies = []; blood = []; popups = []; shockwaves = []; spawnT = 1; kills = 0;
   }
 
   function angleDelta(from, to) {
@@ -23,9 +29,14 @@ export function createGame(canvas, cls, config, sprite) {
   }
 
   const onDown = e => {
+    const alreadyDown = keys.has(e.code);
     keys.add(e.code);
-    if (e.code === "Space") { e.preventDefault(); jump(); }
-    if (e.code === "KeyJ") attack();
+    if (e.code === "Space") { e.preventDefault(); if (!alreadyDown) jump(); }
+    if (e.code === "ControlLeft" || e.code === "ControlRight") {
+      e.preventDefault();
+      if (!alreadyDown && player.z > 0) downSlam();
+    }
+    if (e.code === "KeyJ" && !alreadyDown) attack();
   };
   const onUp = e => keys.delete(e.code);
   const onClick = () => attack();
@@ -33,6 +44,32 @@ export function createGame(canvas, cls, config, sprite) {
   function jump() {
     if (player.z > 0 || player.dying) return;
     player.vz = JUMP;
+  }
+
+  function downSlam() {
+    if (player.z <= 0 || player.slam || player.dying) return;
+    player.slam = true;
+    player.crouching = false;
+    player.vz = -1250;
+  }
+
+  function resolveDownSlam() {
+    if (!player.slam) return;
+    player.slam = false;
+    shockwaves.push({ x: player.x, y: player.y, r: SLAM_RADIUS, t: 0.38 });
+    let hits = 0;
+    for (const e of enemies) {
+      const d = Math.hypot(e.x - player.x, (e.y - player.y) * 1.6);
+      if (e.hp > 0 && d <= SLAM_RADIUS) {
+        e.hp -= SLAM_DAMAGE;
+        hits++;
+        popups.push({ x: e.x, y: e.y - 60, text: String(SLAM_DAMAGE), t: 0.75 });
+        splat(e.x, e.y, 16);
+        if (e.hp <= 0) { kills++; splat(e.x, e.y, 24); }
+      }
+    }
+    if (!hits) popups.push({ x: player.x, y: player.y - 85, text: "SLAM", t: 0.55 });
+    playSfx("hit");
   }
 
   function splat(x, y, n) {
@@ -61,13 +98,15 @@ export function createGame(canvas, cls, config, sprite) {
 
   function update(dt) {
     if (player.dying) { player.dying -= dt; player.t += dt; if (player.dying <= 0) reset(); return; }
+    player.crouching = player.z === 0 && (keys.has("ControlLeft") || keys.has("ControlRight"));
     const dx = (keys.has("KeyD") || keys.has("ArrowRight")) - (keys.has("KeyA") || keys.has("ArrowLeft"));
     const dy = (keys.has("KeyS") || keys.has("ArrowDown")) - (keys.has("KeyW") || keys.has("ArrowUp"));
     player.moving = !!(dx || dy);
     if (dx || dy) {
       const len = Math.hypot(dx, dy);
-      player.x += dx / len * s.speed * dt;
-      player.y += dy / len * s.speed * dt * 0.6;
+      const moveSpeed = s.speed * (player.crouching ? 0.45 : 1);
+      player.x += dx / len * moveSpeed * dt;
+      player.y += dy / len * moveSpeed * dt * 0.6;
       // atan2(dx, dy): 0 = toward the camera, PI = away from the camera.
       // This makes W/S as well as A/D update the character's actual facing.
       player.targetFacingAngle = Math.atan2(dx, dy);
@@ -88,7 +127,10 @@ export function createGame(canvas, cls, config, sprite) {
     if (player.z > 0 || player.vz > 0) {
       player.vz -= GRAVITY * dt;
       player.z += player.vz * dt;
-      if (player.z <= 0) { player.z = 0; player.vz = 0; }
+      if (player.z <= 0) {
+        player.z = 0; player.vz = 0;
+        resolveDownSlam();
+      }
     }
     player.cd -= dt; player.swing -= dt; player.inv -= dt; player.atk -= dt; player.t += dt;
 
@@ -118,6 +160,8 @@ export function createGame(canvas, cls, config, sprite) {
     if (blood.length > 600) blood.splice(0, blood.length - 600);
     for (const p of popups) { p.t -= dt; p.y -= 30 * dt; }
     popups = popups.filter(p => p.t > 0);
+    for (const wave of shockwaves) wave.t -= dt;
+    shockwaves = shockwaves.filter(wave => wave.t > 0);
   }
 
   function drawEntity(e, color, w, h, flash) {
@@ -180,13 +224,21 @@ export function createGame(canvas, cls, config, sprite) {
       drawFrame(frames[index]);
     }
 
-    // Death and the atlas's turn strip retain their own timing. During a turn,
-    // continuously blend the correct front/side/back poses. Once facing is
-    // settled, use the matching locomotion strip for front, side, or rear travel.
+    function drawCrouchPose(frameIndex = 3) {
+      const frames = A.crouch || [];
+      if (!frames.length) { drawTurnPose(); return; }
+      drawFrame(frames[Math.max(0, Math.min(frames.length - 1, frameIndex))]);
+    }
+
+    // Death, crouch, jump and slam take priority over locomotion. The turn
+    // strip still supplies the correct rear-facing pose where no rear action
+    // frames exist in the atlas.
     if (player.dying) {
       drawCycle("death", 12, false);
-    } else if (player.turning || !player.moving) {
+    } else if (player.slam && isBackFacing) {
       drawTurnPose();
+    } else if (player.slam) {
+      drawCrouchPose(3);
     } else if (player.atk > 0 && isBackFacing) {
       // There is no rear-facing attack row in either atlas; keep the true rear
       // view rather than showing a front-facing attack while moving away.
@@ -195,11 +247,14 @@ export function createGame(canvas, cls, config, sprite) {
       const frames = A.attack || [];
       if (frames.length) drawFrame(frames[Math.min(frames.length - 1, Math.floor((1 - player.atk / ATK_TIME) * frames.length))]);
       else drawTurnPose();
+    } else if (player.crouching) {
+      drawCrouchPose(3);
     } else if (player.z > 0 && isBackFacing) {
       drawTurnPose();
     } else if (player.z > 0) {
-      const frames = A.crouch || [];
-      drawFrame(frames[player.vz > 0 ? 1 : Math.min(3, frames.length - 1)] ?? frames[0]);
+      drawCrouchPose(player.vz > 0 ? 1 : 3);
+    } else if (player.turning || !player.moving) {
+      drawTurnPose();
     } else if (isBackFacing) {
       drawCycle("walk8", 10);
     } else if (isSideFacing) {
@@ -224,9 +279,18 @@ export function createGame(canvas, cls, config, sprite) {
     ctx.fillStyle = "rgba(142,11,22,.8)";
     for (const b of blood) if (b.stain) ctx.fillRect(b.x, b.y, 4, 2);
 
-    const list = [{ e: player, c: cls.color, w: 34, h: 54, f: player.inv > 0.6 }, ...enemies.map(e => ({ e, c: "#3a0d12", w: 32, h: 50 }))];
+    const list = [{ e: player, c: cls.color, w: 34, h: player.crouching ? 34 : 54, f: player.inv > 0.6 }, ...enemies.map(e => ({ e, c: "#3a0d12", w: 32, h: 50 }))];
     list.sort((a, b) => a.e.y - b.e.y);
     for (const o of list) (o.e === player && sprite) ? drawSprite(o.f) : drawEntity(o.e, o.c, o.w, o.h, o.f);
+    // Expanding impact ring for the down slam.
+    for (const wave of shockwaves) {
+      const progress = 1 - wave.t / 0.38;
+      ctx.strokeStyle = "rgba(238,227,209," + (1 - progress).toFixed(2) + ")";
+      ctx.lineWidth = 6 * (1 - progress) + 1;
+      ctx.beginPath();
+      ctx.ellipse(wave.x, wave.y, wave.r * progress, wave.r * 0.52 * progress, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     // flying blood
     ctx.fillStyle = "#c4121f";
     for (const b of blood) if (!b.stain) ctx.fillRect(b.x, b.y - b.z, 3, 3);
@@ -261,6 +325,7 @@ export function createGame(canvas, cls, config, sprite) {
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onDown); window.removeEventListener("keyup", onUp);
       canvas.removeEventListener("click", onClick);
+      keys.clear();
     }
   };
 }
