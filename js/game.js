@@ -3,8 +3,8 @@ import { playSfx } from "./audio.js";
 // 2.5D arena: y = depth on the floor, z = height in the air. Space jumps over enemies.
 export function createGame(canvas, cls, config, sprite) {
   const ctx = canvas.getContext("2d");
-  const { width: W, height: H } = config.canvas;
-  const horizon = config.world.horizonY;
+  const BASE_W = config.canvas.width, BASE_H = config.canvas.height;
+  let W = BASE_W, H = BASE_H, horizon = config.world.horizonY, worldScale = 1, pixelRatio = 1;
   const s = cls.stats;
   const GRAVITY = 1600, JUMP = 560;
   const ATK_TIME = Math.min(0.5, 1 / s.attackSpeed);
@@ -16,7 +16,46 @@ export function createGame(canvas, cls, config, sprite) {
   const SLAM_DAMAGE = Math.round(18 + weight * 32);
   const SLAM_RADIUS = 115;
   const keys = new Set();
+  const ZOMBIE_TYPES = [
+    { id: "shambler", label: "SHAMBLER", spawnWeight: 44, hp: 36, speed: 55, damage: 8, width: 32, height: 50, color: "#3a0d12" },
+    { id: "runner", label: "RUNNER", spawnWeight: 28, hp: 22, speed: 122, damage: 7, width: 25, height: 44, color: "#8f2630" },
+    { id: "brute", label: "BRUTE", spawnWeight: 18, hp: 90, speed: 38, damage: 22, width: 48, height: 64, color: "#54232a" },
+    { id: "stalker", label: "STALKER", spawnWeight: 10, hp: 48, speed: 82, damage: 13, width: 30, height: 56, color: "#81705c" }
+  ];
   let player, enemies, blood, popups, shockwaves, spawnT, kills, raf = 0, last = 0;
+
+  function chooseZombieType() {
+    const roll = Math.random() * 100;
+    let total = 0;
+    for (const type of ZOMBIE_TYPES) {
+      total += type.spawnWeight;
+      if (roll < total) return type;
+    }
+    return ZOMBIE_TYPES[0];
+  }
+
+  function resizeCanvas() {
+    const rect = canvas.getBoundingClientRect();
+    const nextW = Math.max(240, Math.round(rect.width || window.innerWidth || BASE_W));
+    const nextH = Math.max(240, Math.round(rect.height || window.innerHeight || BASE_H));
+    const oldW = W, oldH = H, oldScale = worldScale;
+    W = nextW; H = nextH;
+    worldScale = Math.max(0.75, Math.min(1.8, Math.min(W / BASE_W, H / BASE_H)));
+    horizon = H * (config.world.horizonY / BASE_H);
+    pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * pixelRatio);
+    canvas.height = Math.round(H * pixelRatio);
+    ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    if (player && oldW > 0 && oldH > 0) {
+      const sx = W / oldW, sy = H / oldH, scaleRatio = worldScale / oldScale;
+      player.x *= sx; player.y *= sy;
+      player.z *= scaleRatio; player.vz *= scaleRatio;
+      for (const e of enemies) { e.x *= sx; e.y *= sy; }
+      for (const b of blood) { b.x *= sx; b.y *= sy; b.vx *= sx; b.vy *= sy; b.vz *= scaleRatio; }
+      for (const popup of popups) { popup.x *= sx; popup.y *= sy; }
+      for (const wave of shockwaves) { wave.x *= sx; wave.y *= sy; wave.r *= Math.min(sx, sy); }
+    }
+  }
 
   function reset() {
     keys.clear();
@@ -43,24 +82,24 @@ export function createGame(canvas, cls, config, sprite) {
 
   function jump() {
     if (player.z > 0 || player.dying) return;
-    player.vz = JUMP;
+    player.vz = JUMP * worldScale;
   }
 
   function downSlam() {
     if (player.z <= 0 || player.slam || player.dying) return;
     player.slam = true;
     player.crouching = false;
-    player.vz = -1250;
+    player.vz = -1250 * worldScale;
   }
 
   function resolveDownSlam() {
     if (!player.slam) return;
     player.slam = false;
-    shockwaves.push({ x: player.x, y: player.y, r: SLAM_RADIUS, t: 0.38 });
+    shockwaves.push({ x: player.x, y: player.y, r: SLAM_RADIUS * worldScale, t: 0.38 });
     let hits = 0;
     for (const e of enemies) {
       const d = Math.hypot(e.x - player.x, (e.y - player.y) * 1.6);
-      if (e.hp > 0 && d <= SLAM_RADIUS) {
+      if (e.hp > 0 && d <= SLAM_RADIUS * worldScale) {
         e.hp -= SLAM_DAMAGE;
         hits++;
         popups.push({ x: e.x, y: e.y - 60, text: String(SLAM_DAMAGE), t: 0.75 });
@@ -86,7 +125,7 @@ export function createGame(canvas, cls, config, sprite) {
     player.atk = ATK_TIME; player.t = 0;
     playSfx("attack");
     for (const e of enemies) {
-      if (e.hp > 0 && Math.hypot(e.x - player.x, (e.y - player.y) * 1.6) < s.range) {
+      if (e.hp > 0 && Math.hypot(e.x - player.x, (e.y - player.y) * 1.6) < s.range * worldScale) {
         e.hp -= s.damage;
         popups.push({ x: e.x, y: e.y - 60, text: s.damage, t: 0.6 });
         splat(e.x, e.y, 10);
@@ -98,13 +137,13 @@ export function createGame(canvas, cls, config, sprite) {
 
   function update(dt) {
     if (player.dying) { player.dying -= dt; player.t += dt; if (player.dying <= 0) reset(); return; }
-    player.crouching = player.z === 0 && (keys.has("ControlLeft") || keys.has("ControlRight"));
+    player.crouching = player.z === 0 && (keys.has("ControlLeft") || keys.has("ControlRight") || keys.has("KeyC"));
     const dx = (keys.has("KeyD") || keys.has("ArrowRight")) - (keys.has("KeyA") || keys.has("ArrowLeft"));
     const dy = (keys.has("KeyS") || keys.has("ArrowDown")) - (keys.has("KeyW") || keys.has("ArrowUp"));
     player.moving = !!(dx || dy);
     if (dx || dy) {
       const len = Math.hypot(dx, dy);
-      const moveSpeed = s.speed * (player.crouching ? 0.45 : 1);
+      const moveSpeed = s.speed * worldScale * (player.crouching ? 0.45 : 1);
       player.x += dx / len * moveSpeed * dt;
       player.y += dy / len * moveSpeed * dt * 0.6;
       // atan2(dx, dy): 0 = toward the camera, PI = away from the camera.
@@ -120,12 +159,12 @@ export function createGame(canvas, cls, config, sprite) {
       ? player.facingAngle + Math.sign(delta) * step
       : player.targetFacingAngle;
     player.face = Math.sin(player.facingAngle) < 0 ? -1 : 1;
-    player.x = Math.max(20, Math.min(W - 20, player.x));
-    player.y = Math.max(horizon + 40, Math.min(H - 20, player.y));
+    player.x = Math.max(20 * worldScale, Math.min(W - 20 * worldScale, player.x));
+    player.y = Math.max(horizon + 40 * worldScale, Math.min(H - 20 * worldScale, player.y));
 
     // jump physics
     if (player.z > 0 || player.vz > 0) {
-      player.vz -= GRAVITY * dt;
+      player.vz -= GRAVITY * worldScale * dt;
       player.z += player.vz * dt;
       if (player.z <= 0) {
         player.z = 0; player.vz = 0;
@@ -138,14 +177,22 @@ export function createGame(canvas, cls, config, sprite) {
     spawnT -= dt;
     if (spawnT <= 0 && enemies.length < 6) {
       spawnT = 1.8;
-      enemies.push({ x: Math.random() < 0.5 ? 10 : W - 10, y: horizon + 50 + Math.random() * (H - horizon - 70), hp: 30 });
+      const type = chooseZombieType();
+      enemies.push({
+        type: type.id, label: type.label,
+        x: Math.random() < 0.5 ? 10 * worldScale : W - 10 * worldScale,
+        y: horizon + 50 * worldScale + Math.random() * Math.max(1, H - horizon - 70 * worldScale),
+        hp: type.hp, maxHp: type.hp, speed: type.speed, damage: type.damage,
+        width: type.width, height: type.height, color: type.color
+      });
     }
     for (const e of enemies) {
       const ax = player.x - e.x, ay = (player.y - e.y) * 1.6, d = Math.hypot(ax, ay) || 1;
-      e.x += ax / d * 70 * dt; e.y += ay / d * 70 * dt * 0.6;
-      // enemies only hurt you if you are NOT above them
-      if (player.z < 35 && d < 30 && player.inv <= 0) {
-        player.hp -= 10; player.inv = 0.8;
+      e.x += ax / d * e.speed * worldScale * dt;
+      e.y += ay / d * e.speed * worldScale * dt * 0.6;
+      // Enemies only hurt you if you are NOT above them.
+      if (player.z < 35 * worldScale && d < 30 * worldScale && player.inv <= 0) {
+        player.hp -= e.damage; player.inv = 0.8;
         splat(player.x, player.y, 14);
       }
     }
@@ -165,12 +212,26 @@ export function createGame(canvas, cls, config, sprite) {
   }
 
   function drawEntity(e, color, w, h, flash) {
-    const k = 0.7 + (e.y - horizon) / (H - horizon) * 0.5;
-    const z = e.z || 0, sh = 1 - Math.min(0.5, z / 300);
+    const k = (0.7 + (e.y - horizon) / (H - horizon) * 0.5) * worldScale;
+    const z = e.z || 0, sh = 1 - Math.min(0.5, z / (300 * worldScale));
     ctx.fillStyle = "rgba(0,0,0,.5)";
     ctx.beginPath(); ctx.ellipse(e.x, e.y, w * k * 0.7 * sh, 8 * k * sh, 0, 0, 7); ctx.fill();
     ctx.fillStyle = flash ? "#fff" : color;
     ctx.fillRect(e.x - w * k / 2, e.y - z - h * k, w * k, h * k);
+    if (e.type) {
+      const barW = Math.max(28 * worldScale, w * k);
+      const barH = Math.max(3, 4 * worldScale);
+      const barY = e.y - z - h * k - 18 * worldScale;
+      ctx.font = "bold " + Math.max(9, 10 * worldScale) + "px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#eee3d1";
+      ctx.fillText(e.label, e.x, barY - 4 * worldScale);
+      ctx.fillStyle = "#13090a";
+      ctx.fillRect(e.x - barW / 2, barY, barW, barH);
+      ctx.fillStyle = "#c4121f";
+      ctx.fillRect(e.x - barW / 2, barY, barW * Math.max(0, e.hp) / e.maxHp, barH);
+      ctx.textAlign = "start";
+    }
     return k;
   }
 
@@ -191,8 +252,8 @@ export function createGame(canvas, cls, config, sprite) {
     const isBackFacing = Math.cos(player.facingAngle) < -0.5;
     const isSideFacing = Math.abs(Math.cos(player.facingAngle)) <= 0.5;
 
-    const k = (0.7 + (player.y - horizon) / (H - horizon) * 0.5) * 0.85;
-    const sh = 1 - Math.min(0.5, player.z / 300);
+    const k = (0.7 + (player.y - horizon) / (H - horizon) * 0.5) * 0.85 * worldScale;
+    const sh = 1 - Math.min(0.5, player.z / (300 * worldScale));
     ctx.fillStyle = "rgba(0,0,0,.5)";
     ctx.beginPath(); ctx.ellipse(player.x, player.y, 26 * k * sh, 8 * k * sh, 0, 0, 7); ctx.fill();
 
@@ -279,14 +340,14 @@ export function createGame(canvas, cls, config, sprite) {
     ctx.fillStyle = "rgba(142,11,22,.8)";
     for (const b of blood) if (b.stain) ctx.fillRect(b.x, b.y, 4, 2);
 
-    const list = [{ e: player, c: cls.color, w: 34, h: player.crouching ? 34 : 54, f: player.inv > 0.6 }, ...enemies.map(e => ({ e, c: "#3a0d12", w: 32, h: 50 }))];
+    const list = [{ e: player, c: cls.color, w: 34, h: player.crouching ? 34 : 54, f: player.inv > 0.6 }, ...enemies.map(e => ({ e, c: e.color, w: e.width, h: e.height }))];
     list.sort((a, b) => a.e.y - b.e.y);
     for (const o of list) (o.e === player && sprite) ? drawSprite(o.f) : drawEntity(o.e, o.c, o.w, o.h, o.f);
     // Expanding impact ring for the down slam.
     for (const wave of shockwaves) {
       const progress = 1 - wave.t / 0.38;
       ctx.strokeStyle = "rgba(238,227,209," + (1 - progress).toFixed(2) + ")";
-      ctx.lineWidth = 6 * (1 - progress) + 1;
+      ctx.lineWidth = (6 * (1 - progress) + 1) * worldScale;
       ctx.beginPath();
       ctx.ellipse(wave.x, wave.y, wave.r * progress, wave.r * 0.52 * progress, 0, 0, Math.PI * 2);
       ctx.stroke();
@@ -301,11 +362,11 @@ export function createGame(canvas, cls, config, sprite) {
       ctx.strokeStyle = "#eee3d1"; ctx.lineWidth = 4;
       ctx.beginPath(); ctx.arc(centerX, centerY, s.range * 0.6, attackAngle - 1, attackAngle + 1); ctx.stroke();
     }
-    ctx.font = "800 20px serif"; ctx.fillStyle = "#eee3d1";
-    for (const p of popups) ctx.fillText(p.text, p.x - 8, p.y);
-    ctx.fillStyle = "#000"; ctx.fillRect(14, 14, 204, 16);
-    ctx.fillStyle = cls.color; ctx.fillRect(16, 16, 200 * Math.max(0, player.hp) / s.hp, 12);
-    ctx.fillStyle = "#eee3d1"; ctx.fillText(`${cls.kanji}  ${cls.name}   Kills: ${kills}`, 16, 52);
+    ctx.font = "800 " + (20 * worldScale) + "px serif"; ctx.fillStyle = "#eee3d1";
+    for (const p of popups) ctx.fillText(p.text, p.x - 8 * worldScale, p.y);
+    ctx.fillStyle = "#000"; ctx.fillRect(14 * worldScale, 14 * worldScale, 204 * worldScale, 16 * worldScale);
+    ctx.fillStyle = cls.color; ctx.fillRect(16 * worldScale, 16 * worldScale, 200 * worldScale * Math.max(0, player.hp) / s.hp, 12 * worldScale);
+    ctx.fillStyle = "#eee3d1"; ctx.fillText(`${cls.kanji}  ${cls.name}   Kills: ${kills}`, 16 * worldScale, 52 * worldScale);
   }
 
   function loop(t) {
@@ -316,13 +377,18 @@ export function createGame(canvas, cls, config, sprite) {
 
   return {
     start() {
+      resizeCanvas();
       reset();
+      window.addEventListener("resize", resizeCanvas);
+      window.visualViewport?.addEventListener("resize", resizeCanvas);
       window.addEventListener("keydown", onDown); window.addEventListener("keyup", onUp);
       canvas.addEventListener("click", onClick);
       raf = requestAnimationFrame(loop);
     },
     stop() {
       cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resizeCanvas);
+      window.visualViewport?.removeEventListener("resize", resizeCanvas);
       window.removeEventListener("keydown", onDown); window.removeEventListener("keyup", onUp);
       canvas.removeEventListener("click", onClick);
       keys.clear();
