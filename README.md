@@ -27,7 +27,7 @@ Then open http://localhost:8000
 - Move: WASD or arrow keys
 - Crouch: hold C or Ctrl while grounded; movement speed is reduced
 - Jump: Space
-- Down slam: press C or Ctrl while airborne to dive down and damage nearby enemies on impact
+- Down slam: press C or Ctrl while airborne to dive down and damage nearby enemies on impact; has a 3-second cooldown shown in the HUD
 - Attack: click or press J
 - Samurai ability 1: press 1 to throw the katana; it damages enemies along its path, then automatically returns
 - Menu: Esc
@@ -56,7 +56,7 @@ Zombies spawn with weighted variety. Each type has its own size, color, overhead
 The gameplay canvas fills the browser viewport and resizes with the window. Rendering uses a capped device-pixel ratio for sharper display on high-density screens.
 
 ## Classes
-| Class   | Speed | Damage | Attack speed |
-|---------|-------|--------|--------------|
-| Samurai | high  | low    | high         |
-| Knight  | low   | high   | low          |
+| Class   | Health | Speed | Damage | Attack speed |
+|---------|-------:|-------|-------:|-------------:|
+| Samurai | 80     | high  | 8      | 2.2          |
+| Knight  | 175    | low   | 30     | 0.72         |
