@@ -453,7 +453,7 @@ export function createGame(canvas, cls, config, sprite) {
       const frameScale = knightIdle ? 140 / f.h : 1;
       const drawWidth = f.w * frameScale;
       const drawHeight = f.h * frameScale;
-      const anchorX = knightIdle ? 33 : f.ax;
+      const anchorX = knightIdle ? f.ax * frameScale : f.ax;
       const anchorY = knightIdle ? 139 : f.ay;
 
       ctx.save();
