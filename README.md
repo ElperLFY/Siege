@@ -23,6 +23,16 @@ Then open http://localhost:8000
     assets/images/classes   class artwork (samurai.png, knight.png)
     assets/images/sprites   knight/samurai atlas (.png + .json) cut from source/CharacterSpriteSheet.png
 
+## Controls
+- Move: WASD or arrow keys
+- Crouch: hold Ctrl while grounded; movement speed is reduced
+- Jump: Space
+- Down slam: press Ctrl while airborne to dive down and damage nearby enemies on impact
+- Attack: click or press J
+- Menu: Esc
+
+Down-slam damage scales inversely with walk speed as a weight proxy. With the current class stats, the Samurai deals 18 damage and the Knight deals 50 damage per slam.
+
 ## Classes
 | Class   | Speed | Damage | Attack speed |
 |---------|-------|--------|--------------|
